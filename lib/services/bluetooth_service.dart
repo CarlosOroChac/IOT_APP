@@ -7,7 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_bluetooth_serial/flutter_bluetooth_serial.dart';
 
 import '../models/sensor_data.dart';
-import '../helpers/database_helper.dart'; // Import the database helper
+import '../helpers/database_helper.dart';
 
 class BluetoothService extends ChangeNotifier {
   // Bluetooth State
@@ -80,8 +80,6 @@ class BluetoothService extends ChangeNotifier {
         if (jsonData['type'] == 'sensor') {
           _currentSensorData = SensorData.fromJson(jsonData);
           
-          // --- THIS IS THE KEY CHANGE ---
-          // Save the reading to the local database.
           DatabaseHelper.instance.createReading(_currentSensorData!);
           
           _statusMessage = 'Sensor data updated and saved!';
@@ -96,25 +94,67 @@ class BluetoothService extends ChangeNotifier {
     });
   }
 
+  // --- THIS IS THE UPDATED FUNCTION ---
   Future<void> sendCommand(String command) async {
+    // This will print the command to the VSC terminal.
+    print("Attempting to send command: $command");
+
     if (isConnected) {
       try {
-        connection!.output.add(Uint8List.fromList(utf8.encode(command + "\r\n")));
+        connection!.output.add(Uint8List.fromList(utf8.encode("$command\r\n")));
         await connection!.output.allSent;
+        
+        // Confirmation message
+        print("Command sent successfully!");
+
       } catch (e) {
         _statusMessage = 'Error sending command: ${e.toString()}';
+        
+        // This will print the specific error.
+        print("!!! ERROR in sendCommand: ${e.toString()}");
+        
         notifyListeners();
       }
     } else {
       _statusMessage = 'Cannot send command. No connection.';
+      
+      // This helps debug connection issues.
+      print("SendCommand failed: Not connected.");
+
       notifyListeners();
     }
   }
 
   // --- Feature-specific commands ---
-  Future<void> requestSensorData() async { /* ... same as before ... */ }
-  Future<void> controlLED(int ledId, bool isOn) async { /* ... same as before ... */ }
-  Future<void> setServoAngle(int angle) async { /* ... same as before ... */ }
+  Future<void> requestSensorData() async {
+    final command = {'action': 'read_sensors'};
+    await sendCommand(json.encode(command));
+    _statusMessage = 'Requesting sensor data...';
+    notifyListeners();
+  }
+
+  Future<void> controlLED(int ledId, bool isOn) async {
+    final command = {
+      'action': 'control_led',
+      'led_id': ledId,
+      'state': isOn ? 'on' : 'off'
+    };
+    await sendCommand(json.encode(command));
+    _statusMessage = 'LED $ledId turned ${isOn ? 'ON' : 'OFF'}';
+    notifyListeners();
+  }
+
+  Future<void> setServoAngle(int angle) async {
+    if (angle < 0 || angle > 180) {
+      _statusMessage = 'Invalid angle. Must be 0-180';
+      notifyListeners();
+      return;
+    }
+    final command = {'action': 'angle', 'value': angle};
+    await sendCommand(json.encode(command));
+    _statusMessage = 'Servo moved to $angle degrees';
+    notifyListeners();
+  }
 
   @override
   void dispose() {
