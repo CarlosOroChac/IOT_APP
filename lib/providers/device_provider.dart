@@ -1,4 +1,4 @@
-import 'dart:async';
+// lib/providers/device_provider.dart
 import 'package:flutter/foundation.dart';
 import 'package:flutter_bluetooth_serial/flutter_bluetooth_serial.dart';
 import '../models/smart_device.dart';
@@ -6,84 +6,62 @@ import '../services/bluetooth_service.dart';
 
 class DeviceProvider extends ChangeNotifier {
   final BluetoothService _bluetoothService;
-  bool _isConnected = false;
-  String _statusMessage = 'Disconnected';
-  String _consoleText = '';
   List<SmartDevice> _devices = [];
-  StreamSubscription<String>? _dataSub;
 
+  // This provider now listens to the service for changes.
   DeviceProvider(this._bluetoothService) {
     _initializeDevices();
-    _listenToBluetooth();
+    _bluetoothService.addListener(_onServiceUpdate);
   }
 
+  // Getters now proxy the state directly from the BluetoothService.
   List<SmartDevice> get devices => List.unmodifiable(_devices);
-  bool get isConnected => _isConnected;
-  String get statusMessage => _statusMessage;
-  String get consoleText => _consoleText;
+  bool get isConnected => _bluetoothService.isConnected;
+  String get statusMessage => _bluetoothService.statusMessage;
 
   void _initializeDevices() {
     _devices = [
       SmartDevice(id: 'led1', name: 'Main LED', type: DeviceType.led),
+      // You can add more predefined devices here
     ];
   }
 
-  void _listenToBluetooth() {
-    _dataSub = _bluetoothService.dataStream.listen((data) {
-      if (data.contains('DISCONNECTED')) {
-        _isConnected = false;
-        _statusMessage = 'Disconnected';
-      } else {
-        _consoleText += "$data\n";
-        _statusMessage = 'ESP32: $data';
-      }
-      notifyListeners();
-    });
+  // This method is called whenever BluetoothService calls notifyListeners().
+  void _onServiceUpdate() {
+    notifyListeners(); // This notifies the UI to rebuild.
   }
 
-  Future<void> connect(String address) async {
-    try {
-      _statusMessage = 'Connecting...';
-      notifyListeners();
-      await _bluetoothService.connect(address);
-      _isConnected = true;
-      _statusMessage = 'Connected successfully';
-      notifyListeners();
-    } catch (e) {
-      _statusMessage = 'Connection failed: $e';
-      _isConnected = false;
-      notifyListeners();
-    }
+  // --- Actions ---
+
+  // The connect method now delegates directly to the service.
+  Future<void> connect(BluetoothDevice device) async {
+    await _bluetoothService.connect(device);
   }
 
+  // The disconnect method delegates directly to the service.
   Future<void> disconnect() async {
-    await _bluetoothService.disconnect();
-    _isConnected = false;
-    _statusMessage = 'Disconnected';
-    notifyListeners();
+    _bluetoothService.disconnect();
   }
 
+  // Updated to use the structured JSON command from the service.
   Future<void> toggleLed(String id) async {
     final device = _devices.firstWhere((d) => d.id == id);
     device.isOn = !device.isOn;
-    await _bluetoothService.sendCommand(device.isOn ? 'LED_ON' : 'LED_OFF');
-    _statusMessage = '${device.name} turned ${device.isOn ? "on" : "off"}';
+    // We assume the ledId is 1 for the 'Main LED'
+    await _bluetoothService.controlLED(1, device.isOn);
+    // The status message will be updated automatically by the service.
     notifyListeners();
   }
 
+  // Now correctly calls the method defined in the service.
   Future<List<BluetoothDevice>> scanForDevices() async {
-    return await _bluetoothService.scanDevices();
-  }
-
-  void clearResponse() {
-    _consoleText = '';
-    notifyListeners();
+    return await _bluetoothService.getPairedDevices();
   }
 
   @override
   void dispose() {
-    _dataSub?.cancel();
-    _bluetoothService.dispose();
+    // Important: remove the listener to avoid memory leaks.
+    _bluetoothService.removeListener(_onServiceUpdate);
     super.dispose();
   }
 }

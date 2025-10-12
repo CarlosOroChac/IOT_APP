@@ -1,9 +1,17 @@
+// lib/screens/home_screen.dart
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import '../providers/device_provider.dart';
-import '../models/smart_device.dart';
+import '../services/bluetooth_service.dart';
+import 'package:flutter_bluetooth_serial/flutter_bluetooth_serial.dart';
+
+// Import all screens
+import 'sensor_display_page.dart';
+import 'led_control_page.dart';
+import 'servo_control_page.dart';
+import 'history_page.dart';
 
 class HomeScreen extends StatefulWidget {
+  // Added the key to the constructor to fix the warning.
   const HomeScreen({super.key});
 
   @override
@@ -11,212 +19,145 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  final TextEditingController _addressController = TextEditingController();
+  List<BluetoothDevice> _devices = [];
+  BluetoothDevice? _selectedDevice;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final bluetoothService = Provider.of<BluetoothService>(context, listen: false);
+      if (bluetoothService.bluetoothState.isEnabled) {
+        _getPairedDevices();
+      }
+    });
+  }
+
+  Future<void> _getPairedDevices() async {
+    final bluetoothService = Provider.of<BluetoothService>(context, listen: false);
+    List<BluetoothDevice> devices = await bluetoothService.getPairedDevices();
+    if (!mounted) return;
+    setState(() {
+      _devices = devices;
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
-    final provider = context.watch<DeviceProvider>();
-
     return Scaffold(
       appBar: AppBar(
-        title: const Text('ESP32 Bluetooth Controller'),
-        centerTitle: true,
+        title: const Text('IoT Control Panel'),
         actions: [
           IconButton(
-            icon: const Icon(Icons.search),
-            onPressed: provider.isConnected ? null : () => _showScanDialog(context),
-          )
+            icon: const Icon(Icons.refresh),
+            onPressed: () {
+              final bluetoothService = Provider.of<BluetoothService>(context, listen: false);
+              if (bluetoothService.bluetoothState.isEnabled) {
+                 _getPairedDevices();
+              }
+            },
+          ),
         ],
       ),
-      body: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          children: [
-            // Estado de conexión
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: provider.isConnected ? Colors.green : Colors.red,
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
+      body: Consumer<BluetoothService>(
+        builder: (context, service, child) {
+          if (service.bluetoothState != BluetoothState.STATE_ON) {
+            return Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(
-                    provider.isConnected
-                        ? Icons.bluetooth_connected
-                        : Icons.bluetooth_disabled,
-                    color: Colors.white,
-                  ),
-                  const SizedBox(width: 8),
+                  const Icon(Icons.bluetooth_disabled, size: 80.0, color: Colors.grey),
+                  const SizedBox(height: 20),
                   Text(
-                    provider.statusMessage,
-                    style: const TextStyle(color: Colors.white),
+                    'Bluetooth is turned off',
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                  Text(
+                    'Please enable it to connect to a device.',
+                    style: Theme.of(context).textTheme.bodyMedium,
                   ),
                 ],
-              ),
-            ),
-            const SizedBox(height: 16),
-
-            // Campo para dirección Bluetooth
-            TextField(
-              controller: _addressController,
-              decoration: InputDecoration(
-                labelText: 'Device Address',
-                hintText: 'Ej: 00:11:22:33:44:55',
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(8),
-                ),
-              ),
-            ),
-            const SizedBox(height: 12),
-
-            // Botones de conexión
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-              children: [
-                ElevatedButton.icon(
-                  onPressed: provider.isConnected
-                      ? null
-                      : () async {
-                          await provider.connect(_addressController.text.trim());
-                        },
-                  icon: const Icon(Icons.bluetooth_connected),
-                  label: const Text('Connect'),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.green,
-                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                  ),
-                ),
-                ElevatedButton.icon(
-                  onPressed: provider.isConnected ? provider.disconnect : null,
-                  icon: const Icon(Icons.bluetooth_disabled),
-                  label: const Text('Disconnect'),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.redAccent,
-                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                  ),
-                ),
-              ],
-            ),
-
-            const SizedBox(height: 20),
-
-            // Control del LED principal
-            Expanded(
-              child: ListView.builder(
-                itemCount: provider.devices.length,
-                itemBuilder: (context, index) {
-                  final SmartDevice device = provider.devices[index];
-                  return Card(
-                    color: Colors.grey.shade900,
-                    margin: const EdgeInsets.symmetric(vertical: 6),
-                    child: ListTile(
-                      leading: Icon(
-                        Icons.lightbulb,
-                        color: device.isOn ? Colors.yellow : Colors.white38,
-                        size: 32,
-                      ),
-                      title: Text(device.name),
-                      subtitle: Text(device.isOn ? 'ON' : 'OFF'),
-                      trailing: Switch(
-                        value: device.isOn,
-                        onChanged: provider.isConnected
-                            ? (_) => provider.toggleLed(device.id)
-                            : null,
-                      ),
-                    ),
-                  );
-                },
-              ),
-            ),
-
-            const SizedBox(height: 10),
-
-            // Área de respuesta
-            Align(
-              alignment: Alignment.centerLeft,
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Text(
-                    'ESP32 Response:',
-                    style: TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.delete_outline, color: Colors.redAccent),
-                    onPressed: () => provider.clearResponse(),
-                    tooltip: 'Clear response',
-                  ),
-                ],
-              ),
-            ),
-            Container(
-              width: double.infinity,
-              height: 120,
-              margin: const EdgeInsets.only(top: 10),
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: Colors.black87,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: Colors.blueGrey),
-              ),
-              child: SingleChildScrollView(
-                reverse: true,
-                child: Text(
-                  provider.consoleText.isEmpty
-                      ? 'Waiting for data...'
-                      : provider.consoleText,
-                  style: const TextStyle(color: Colors.greenAccent),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  // 🔍 Diálogo de escaneo Bluetooth
-  Future<void> _showScanDialog(BuildContext context) async {
-    final provider = context.read<DeviceProvider>();
-    showDialog(
-      context: context,
-      builder: (_) => AlertDialog(
-        title: const Text('Scanning for devices...'),
-        content: FutureBuilder(
-          future: provider.scanForDevices(),
-          builder: (context, snapshot) {
-            if (snapshot.connectionState == ConnectionState.waiting) {
-              return const SizedBox(
-                height: 80,
-                child: Center(child: CircularProgressIndicator()),
-              );
-            }
-            final devices = snapshot.data ?? [];
-            if (devices.isEmpty) {
-              return const Text('No devices found.');
-            }
-            return SizedBox(
-              height: 200,
-              width: double.maxFinite,
-              child: ListView.builder(
-                itemCount: devices.length,
-                itemBuilder: (context, index) {
-                  final d = devices[index];
-                  return ListTile(
-                    title: Text(d.name ?? "Unknown"),
-                    subtitle: Text(d.address),
-                    onTap: () {
-                      _addressController.text = d.address;
-                      Navigator.pop(context);
-                    },
-                  );
-                },
               ),
             );
-          },
-        ),
+          }
+
+          return Center(
+            child: SingleChildScrollView(
+              child: Padding(
+                padding: const EdgeInsets.all(20.0),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: <Widget>[
+                    Text(service.statusMessage, style: const TextStyle(fontSize: 16)),
+                    const SizedBox(height: 20),
+                    
+                    // --- FIXED DROPDOWNBUTTON ---
+                    DropdownButton<BluetoothDevice>(
+                      hint: const Text('Select a paired device'),
+                      value: _selectedDevice,
+                      onChanged: (device) {
+                        setState(() {
+                          _selectedDevice = device;
+                        });
+                      },
+                      items: _devices.map((device) {
+                        return DropdownMenuItem(
+                          value: device,
+                          child: Text(device.name ?? 'Unknown Device'),
+                        );
+                      }).toList(),
+                    ),
+                    const SizedBox(height: 20),
+
+                    // --- FIXED CONNECT/DISCONNECT BUTTONS ---
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        ElevatedButton(
+                          onPressed: _selectedDevice == null || service.isConnected
+                              ? null
+                              : () => service.connect(_selectedDevice!),
+                          child: const Text('Connect'),
+                        ),
+                        const SizedBox(width: 20),
+                        ElevatedButton(
+                          onPressed: service.isConnected ? () => service.disconnect() : null,
+                          child: const Text('Disconnect'),
+                        ),
+                      ],
+                    ),
+                    const Divider(height: 40, thickness: 1),
+
+                    // --- NAVIGATION BUTTONS ---
+                    ElevatedButton.icon(
+                      icon: const Icon(Icons.thermostat),
+                      label: const Text('Sensor Monitor'),
+                      onPressed: service.isConnected ? () => Navigator.push(context, MaterialPageRoute(builder: (context) => SensorDisplayPage())) : null,
+                    ),
+                    const SizedBox(height: 10),
+                    ElevatedButton.icon(
+                      icon: const Icon(Icons.lightbulb_outline),
+                      label: const Text('LED Control'),
+                      onPressed: service.isConnected ? () => Navigator.push(context, MaterialPageRoute(builder: (context) => LedControlPage())) : null,
+                    ),
+                    const SizedBox(height: 10),
+                    ElevatedButton.icon(
+                      icon: const Icon(Icons.rotate_right),
+                      label: const Text('Servo Control'),
+                      onPressed: service.isConnected ? () => Navigator.push(context, MaterialPageRoute(builder: (context) => ServoControlPage())) : null,
+                    ),
+                    const SizedBox(height: 10),
+                    ElevatedButton.icon(
+                      icon: const Icon(Icons.history),
+                      label: const Text('View History'),
+                      onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (context) => HistoryPage())),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
       ),
     );
   }

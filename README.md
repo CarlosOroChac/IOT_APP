@@ -4,7 +4,7 @@ This application allows the user to connect to a nearby ESP32 board using Blueto
 
 ## Features
 
-This initial build includes test features, such as turning the built-in LED on and off.
+In this build, it allows the user to control LEDs, sensors and motors. You can navigate trough different screens in order to acces every feature of the app. Such as seeing the readings from the mentioned sensors, turn on and off LEDs or controlling a servomotor.
 
 ## How to Use
 First, connect the ESP32 board to your andorid device, then open the app. You should see the name of your board in it, click connect. 
