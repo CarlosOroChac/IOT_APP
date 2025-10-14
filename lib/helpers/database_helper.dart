@@ -1,10 +1,8 @@
 // lib/helpers/database_helper.dart
 import 'package:sqflite/sqflite.dart';
 import 'package:path/path.dart';
-import '../models/sensor_data.dart';
 
 class DatabaseHelper {
-  // Singleton pattern to ensure only one instance of the database.
   static final DatabaseHelper instance = DatabaseHelper._init();
   static Database? _database;
   DatabaseHelper._init();
@@ -18,46 +16,59 @@ class DatabaseHelper {
   Future<Database> _initDB(String filePath) async {
     final dbPath = await getDatabasesPath();
     final path = join(dbPath, filePath);
-
-    return await openDatabase(path, version: 1, onCreate: _createDB);
+    return await openDatabase(path, version: 2, onCreate: _createDB, onUpgrade: _upgradeDB);
   }
 
   Future _createDB(Database db, int version) async {
     const idType = 'INTEGER PRIMARY KEY AUTOINCREMENT';
     const textType = 'TEXT NOT NULL';
-    const realType = 'REAL NOT NULL';
+    const realTypeNullable = 'REAL';
 
     await db.execute('''
       CREATE TABLE sensor_readings ( 
         id $idType, 
-        temperature $realType,
-        humidity $realType,
+        temperature $realTypeNullable,
+        humidity $realTypeNullable,
+        airQuality $realTypeNullable,
         timestamp $textType
       )
     ''');
   }
 
-  // Insert a new sensor reading into the database.
-  Future<void> createReading(SensorData sensorData) async {
-    final db = await instance.database;
-    await db.insert(
-      'sensor_readings',
-      {
-        'temperature': sensorData.temperature,
-        'humidity': sensorData.humidity,
-        'timestamp': sensorData.timestamp,
-      },
-    );
+  Future _upgradeDB(Database db, int oldVersion, int newVersion) async {
+    if (oldVersion < 2) {
+      await db.execute("ALTER TABLE sensor_readings ADD COLUMN airQuality REAL");
+    }
   }
 
-  // Read all sensor readings from the database.
-  Future<List<Map<String, dynamic>>> getAllReadings() async {
+  Future<void> createReading({
+    double? temperature,
+    double? humidity,
+    double? airQuality,
+    required String timestamp,
+  }) async {
     final db = await instance.database;
-    return await db.query('sensor_readings', orderBy: 'id DESC');
+    await db.insert('sensor_readings', {
+      'temperature': temperature,
+      'humidity': humidity,
+      'airQuality': airQuality,
+      'timestamp': timestamp,
+    });
   }
 
-  Future close() async {
+  Future<List<Map<String, dynamic>>> getTempHumReadings() async {
     final db = await instance.database;
-    db.close();
+    return await db.query('sensor_readings',
+        where: 'temperature IS NOT NULL AND humidity IS NOT NULL',
+        orderBy: 'id DESC',
+        limit: 100);
+  }
+  
+  Future<List<Map<String, dynamic>>> getAirQualityReadings() async {
+    final db = await instance.database;
+    return await db.query('sensor_readings',
+        where: 'airQuality IS NOT NULL',
+        orderBy: 'id DESC',
+        limit: 100);
   }
 }
