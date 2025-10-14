@@ -9,20 +9,23 @@ class DatabaseHelper {
 
   Future<Database> get database async {
     if (_database != null) return _database!;
-    _database = await _initDB('sensors.db');
+    // --- CAMBIO CLAVE ---
+    // Cambiamos el nombre para forzar la creación de una base de datos nueva.
+    _database = await _initDB('sensors_v2.db');
     return _database!;
   }
 
   Future<Database> _initDB(String filePath) async {
     final dbPath = await getDatabasesPath();
     final path = join(dbPath, filePath);
-    return await openDatabase(path, version: 2, onCreate: _createDB, onUpgrade: _upgradeDB);
+    // Ya no necesitamos onUpgrade porque estamos creando una DB nueva.
+    return await openDatabase(path, version: 1, onCreate: _createDB);
   }
 
   Future _createDB(Database db, int version) async {
     const idType = 'INTEGER PRIMARY KEY AUTOINCREMENT';
     const textType = 'TEXT NOT NULL';
-    const realTypeNullable = 'REAL';
+    const realTypeNullable = 'REAL'; 
 
     await db.execute('''
       CREATE TABLE sensor_readings ( 
@@ -33,12 +36,6 @@ class DatabaseHelper {
         timestamp $textType
       )
     ''');
-  }
-
-  Future _upgradeDB(Database db, int oldVersion, int newVersion) async {
-    if (oldVersion < 2) {
-      await db.execute("ALTER TABLE sensor_readings ADD COLUMN airQuality REAL");
-    }
   }
 
   Future<void> createReading({

@@ -41,7 +41,6 @@ class BluetoothService extends ChangeNotifier {
     }
   }
 
-  // --- FUNCIÓN CORREGIDA ---
   Future<void> connect(BluetoothDevice device) async {
     if (isConnected) await disconnect();
     try {
@@ -50,10 +49,7 @@ class BluetoothService extends ChangeNotifier {
       connection = await BluetoothConnection.toAddress(device.address);
       _statusMessage = 'Connected to ${device.name}';
       notifyListeners();
-      
-      // Se añade la llamada que faltaba para empezar a escuchar.
       _listenToBluetoothData();
-
     } catch (e) {
       _statusMessage = 'Error connecting: ${e.toString()}';
       notifyListeners();
@@ -108,6 +104,8 @@ class BluetoothService extends ChangeNotifier {
       _statusMessage = 'Air Quality data updated!';
       dataUpdated = true;
     }
+    
+    // La notificación a la UI y a los listeners ahora está aquí.
     if (dataUpdated) {
       _newDataController.add(null);
       notifyListeners();
